@@ -21,7 +21,7 @@ class RandomForestConfig:
         this can be used in place of the default model path.
     n_estimators : int, default=100
         Number of decision trees in the forest.
-    max_dept : int, default=25
+    max_depth : int, default=25
         Maximum depth of each decision tree. Limits the complexity of
         individual trees to help control overfitting.
     random_state : int, default=42
@@ -46,10 +46,13 @@ class RandomForestConfig:
     model_name: str = "random_forest"
     model_path_override: Path | None = None
     n_estimators: int = 100
-    max_dept: int = 25
+    max_depth: int = 25
     random_state: int = 42
     n_jobs: int = -1
 
     @property
     def model_path(self) -> Path:
+        if self.model_path_override is not None:
+            return self.model_path_override
+
         return get_rf_models_path(self.model_name)
