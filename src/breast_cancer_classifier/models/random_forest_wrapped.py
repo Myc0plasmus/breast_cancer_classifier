@@ -1,24 +1,20 @@
 import joblib
-from pathlib import Path
 
 from sklearn.ensemble import RandomForestClassifier
 
-from breast_cancer_classifier.utils import get_rf_models_path
+from breast_cancer_classifier.schemas import RandomForestConfig
 
 
 class RandomForestWrapped:
-    def __init__(self, model_name: str, model_path_override: Path | None = None):
+    def __init__(self, config: RandomForestConfig):
+        self.config = config
         self.model = None
-        self.model_name = model_name
 
-        self.try_load_model(model_path_override)
+        self.try_load_model()
 
-    def try_load_model(self, model_path_override: Path | None = None) -> bool:
-        model_path = get_rf_models_path(self.model_name)
-        if model_path_override is not None:
-            self.model = joblib.load(model_path_override)
-            return True
-        elif model_path.exists():
+    def try_load_model(self) -> bool:
+        model_path = self.config.model_path
+        if model_path.exists():
             self.model = joblib.load(model_path)
             return True
         return False
@@ -27,13 +23,12 @@ class RandomForestWrapped:
         if self.model is None:
             raise ValueError("Cannot save: no model has been trained or loaded.")
 
-        if model_path_override is not None:
-            joblib.dump(self.model, model_path_override)
-        else:
-            model_path = get_rf_models_path(self.model_name)
-            joblib.dump(self.model, model_path)
+        model_path = self.config.model_path
+        joblib.dump(self.model, model_path)
 
-    def train(self, X_train, y_train, n_estimators=100, overwrite_model=False):
+    def train(self, X_train, y_train, overwrite_model=False):
+        config = self.config
+
         if self.model is not None and not overwrite_model:
             raise ValueError(
                 "Model has already been loaded or trained, to overwrite the me model the overwrite_model argument needs to be explicitly set to True."
@@ -41,7 +36,10 @@ class RandomForestWrapped:
 
         # Create model
         model = RandomForestClassifier(
-            n_estimators=n_estimators, max_depth=25, random_state=42, n_jobs=-1
+            n_estimators=config.n_estimators,
+            max_depth=config.max_depth,
+            random_state=config.random_state,
+            n_jobs=config.n_jobs,
         )
 
         # Train
