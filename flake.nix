@@ -32,6 +32,12 @@
         # Preserve the original prompt
         let original_prompt = $env.PROMPT_COMMAND
 
+        $env.THEME.prompt_username_color = "blue"
+        $env.THEME.unresolved_command_color = "blue"
+        $env.THEME.literal_color = "blue"
+        $env.THEME.argument_color = "blue"
+
+
         $env.PROMPT_COMMAND = {||
           let original = (do $original_prompt)
           let orange = (ansi -e {fg: "#FFA500"})
