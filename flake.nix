@@ -27,8 +27,6 @@
         #micromamba activate ${env_name}
         micromamba shell activate --shell nu --name ${env_name} | ignore
 
-
-
         # Preserve the original prompt
         let original_prompt = $env.PROMPT_COMMAND
 
@@ -49,7 +47,7 @@
       '';
 
       activateNu = pkgs.writeShellScriptBin "activateNu" ''
-        ${pkgs.nushell}/bin/nu --config ${devNuConfigBase}
+        ${pkgs.nushell}/bin/nu --config ${devNuConfigBase} "$@"
       '';
 
       devNuConfig = pkgs.writeText "dev-config.nu" ''
