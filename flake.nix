@@ -10,11 +10,61 @@
       pkgs = import nixpkgs {
         inherit system;
       };
+
+      env_name = "breast_cancer_classifier";
+
+      devNuConfigBase = pkgs.writeText "dev-config-base.nu" ''
+        # Preserve micromamba root prefix
+        $env.MAMBA_ROOT_PREFIX = ($env.HOME | path join ".mamba")
+
+        # Load the user's actual Nushell configuration
+        source ($nu.default-config-dir | path join "config.nu")
+
+        # Initialize micromamba for Nushell
+        #micromamba shell hook --shell nu
+
+        # Activate the environment
+        #micromamba activate ${env_name}
+        micromamba shell activate --shell nu --name ${env_name} | ignore
+
+        # Preserve the original prompt
+        let original_prompt = $env.PROMPT_COMMAND
+
+        $env.THEME.prompt_username_color = "blue"
+        $env.THEME.unresolved_command_color = "blue"
+        $env.THEME.literal_color = "blue"
+        $env.THEME.argument_color = "blue"
+
+
+        $env.PROMPT_COMMAND = {||
+          let original = (do $original_prompt)
+          let orange = (ansi -e {fg: "#FFA500"})
+          let blue = (ansi -e {fg: blue})
+          let reset = (ansi reset)
+
+          $"($orange)\(dev shell\)($reset)($blue)\(${env_name}\)($reset) ($original)"
+        }
+      '';
+
+      activateNu = pkgs.writeShellScriptBin "activateNu" ''
+        ${pkgs.nushell}/bin/nu --config ${devNuConfigBase} "$@"
+      '';
+
+      devNuConfig = pkgs.writeText "dev-config.nu" ''
+        $env.SHELL = "${activateNu}/bin/activateNu"
+        $env.NU_CONFIG = "${devNuConfigBase}"
+
+        source ${devNuConfigBase}
+      '';
+
+
       fsh = pkgs.buildFHSEnv rec {
-        name = "breast_cancer_classifier";
+        name = env_name;
 
         targetPkgs = _: [
           pkgs.micromamba
+          pkgs.nushell
+          activateNu
         ];
 
         profile = ''
@@ -48,6 +98,7 @@
             echo "Packages already installed. Skipping."
           fi
 
+
           set +e
         '';
 
@@ -59,10 +110,16 @@
         # Also allows for both:
         # * micromamba environment visibility
         # * ensuring that env is activated only once
-        runScript = ''
-          bash --rcfile <(
-            echo 'eval "$(micromamba shell activate --shell posix --name ${name})"'
-          )
+        
+        runScript = pkgs.writeShellScript "enter-${name}" ''
+
+          echo "Development shell activated"
+
+          # Start Zsh with the activated environment inherited
+
+          ${pkgs.nushell}/bin/nu --config ${devNuConfig}
+
+          echo "Development shell deactivated"
         '';
       };
     in
