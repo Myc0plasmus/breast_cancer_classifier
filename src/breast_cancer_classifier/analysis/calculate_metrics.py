@@ -6,6 +6,8 @@ from sklearn.metrics import (
     roc_auc_score,
 )
 
+METRICS = ["accuracy", "precision", "recall", "f1", "auc_roc"]
+
 
 def calculate_metrics(y_true, y_pred, y_prob):
     """
