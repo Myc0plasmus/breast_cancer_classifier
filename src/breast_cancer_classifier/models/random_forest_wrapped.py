@@ -1,3 +1,4 @@
+import numpy as np
 import joblib
 
 from sklearn.ensemble import RandomForestClassifier
@@ -8,7 +9,7 @@ from breast_cancer_classifier.schemas import RandomForestConfig
 class RandomForestWrapped:
     def __init__(self, config: RandomForestConfig):
         self.config = config
-        self.model = None
+        self.model: RandomForestClassifier | None = None
 
         self.try_load_model()
 
@@ -46,7 +47,7 @@ class RandomForestWrapped:
         model.fit(X_train, y_train)
         self.model = model
 
-    def predict(self, X_test):
+    def predict(self, X_test) -> np.ndarray:
         if self.model is None:
             raise ValueError(
                 "Model has to be either loaded or trained before evaluation"
@@ -54,3 +55,11 @@ class RandomForestWrapped:
         # Predict
         y_pred = self.model.predict(X_test)
         return y_pred
+
+    def predict_proba(self, X_test) -> np.ndarray:
+        if self.model is None:
+            raise ValueError(
+                "Model has to be either loaded or trained before evaluation"
+            )
+        y_prob: np.ndarray = np.asarray(self.model.predict_proba(X_test))
+        return y_prob[:, 1]
