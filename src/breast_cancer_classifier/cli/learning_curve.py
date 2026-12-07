@@ -1,117 +1,55 @@
-import argparse
+from jsonargparse import CLI
 
 import matplotlib.pyplot as plt
 import pandas as pd
 
 from sklearn.model_selection import StratifiedKFold
-from sklearn.metrics import accuracy_score, precision_score, recall_score, f1_score
 
-from breast_cancer_classifier.utils import DatasetLoader, get_figure_path
+from breast_cancer_classifier.utils import (
+    DatasetLoader,
+    get_figure_path,
+    get_stratified_subset,
+)
 from breast_cancer_classifier.models import RandomForestWrapped
 
+from breast_cancer_classifier.schemas import (
+    LearningCurveConfig,
+    StratifiedKFoldConfig,
+    RandomForestConfig,
+    DatasetConfig,
+    TrainingConfig,
+)
+from breast_cancer_classifier.analysis import calculate_metrics, METRIC_NAMES
 
-METRICS = ["accuracy", "precision", "recall", "f1"]
 
-
-def parse_args():
-    parser = argparse.ArgumentParser(
-        description="Generate a Random Forest learning curve."
+def generate_learning_curve(learning_curve_config: LearningCurveConfig):
+    stratified_kfold_config: StratifiedKFoldConfig = (
+        learning_curve_config.stratified_kfold_config
     )
-
-    parser.add_argument(
-        "--model-name", type=str, required=True, help="Name of the Random Forest model."
-    )
-
-    parser.add_argument(
-        "--target-column", type=str, required=True, help="Name of the target column."
-    )
-
-    parser.add_argument(
-        "--dataset-type", type=str, default="raw", help="Dataset type (default: raw)."
-    )
-
-    parser.add_argument(
-        "--n-splits", type=int, default=5, help="Number of cross-validation folds."
-    )
-
-    parser.add_argument(
-        "--n-estimators",
-        type=int,
-        default=100,
-        help="Number of trees in the Random Forest.",
-    )
-
-    parser.add_argument(
-        "--train-sizes",
-        type=float,
-        nargs="+",
-        default=[0.2, 0.4, 0.6, 0.8, 1.0],
-        help="Training set fractions to evaluate.",
-    )
-
-    parser.add_argument(
-        "--random-state", type=int, default=42, help="Random seed for reproducibility."
-    )
-
-    return parser.parse_args()
-
-
-def calculate_metrics(y_true, y_pred):
-    return {
-        "accuracy": accuracy_score(y_true, y_pred),
-        "precision": precision_score(
-            y_true, y_pred, average="weighted", zero_division=0
-        ),
-        "recall": recall_score(y_true, y_pred, average="weighted", zero_division=0),
-        "f1": f1_score(y_true, y_pred, average="weighted", zero_division=0),
-    }
-
-
-def get_stratified_subset(X, y, fraction, random_state):
-    """Select a stratified subset of the training data."""
-
-    if fraction >= 1.0:
-        return X, y
-
-    selected_indices = []
-
-    for label in y.unique():
-        class_indices = y.index[y == label]
-
-        n_samples = max(1, int(round(len(class_indices) * fraction)))
-
-        n_samples = min(n_samples, len(class_indices))
-
-        sampled = pd.Series(class_indices).sample(
-            n=n_samples, random_state=random_state
-        )
-
-        selected_indices.extend(sampled.tolist())
-
-    return X.loc[selected_indices], y.loc[selected_indices]
-
-
-def main():
-    args = parse_args()
+    training_config: TrainingConfig = stratified_kfold_config.training_config
+    data_config: DatasetConfig = training_config.dataset_config
+    rf_config: RandomForestConfig = training_config.random_forest_config
 
     # Validate training sizes
-    if any(size <= 0 or size > 1 for size in args.train_sizes):
+    if any(size <= 0 or size > 1 for size in learning_curve_config.train_sizes):
         raise ValueError("Training sizes must be greater than 0 and at most 1.")
 
-    if len(set(args.train_sizes)) != len(args.train_sizes):
+    if len(set(learning_curve_config.train_sizes)) != len(
+        learning_curve_config.train_sizes
+    ):
         raise ValueError("Training sizes must be unique.")
 
-    train_sizes = sorted(args.train_sizes)
+    train_sizes = sorted(learning_curve_config.train_sizes)
 
     # Load training dataset
-    loader = DatasetLoader(dataset_type=args.dataset_type)
+    loader = DatasetLoader(dataset_type=data_config.dataset_type)
     dataset = loader.load_train()
 
-    if args.target_column not in dataset.columns:
-        raise ValueError(f"Target column '{args.target_column}' not found.")
+    if data_config.target_column not in dataset.columns:
+        raise ValueError(f"Target column '{data_config.target_column}' not found.")
 
-    X = dataset.drop(columns=[args.target_column])
-    y = dataset[args.target_column]
+    X = dataset.drop(columns=[data_config.target_column])
+    y = dataset[data_config.target_column]
 
     if X.empty or len(y) == 0:
         raise ValueError("Training dataset is empty.")
@@ -119,16 +57,20 @@ def main():
     if y.isna().any():
         raise ValueError("Target column contains missing values.")
 
-    if y.value_counts().min() < args.n_splits:
-        raise ValueError(f"Each class must have at least {args.n_splits} samples.")
+    if y.value_counts().min() < stratified_kfold_config.n_splits:
+        raise ValueError(
+            f"Each class must have at least {stratified_kfold_config.n_splits} samples."
+        )
 
     # Initialize cross-validation
     skf = StratifiedKFold(
-        n_splits=args.n_splits, shuffle=True, random_state=args.random_state
+        n_splits=stratified_kfold_config.n_splits,
+        shuffle=True,
+        random_state=rf_config.random_state,
     )
 
     # Initialize wrapper
-    rf = RandomForestWrapped(model_name=args.model_name)
+    rf = RandomForestWrapped(rf_config)
 
     results = []
 
@@ -147,21 +89,21 @@ def main():
 
             # Select stratified subset
             X_train, y_train = get_stratified_subset(
-                X_fold_train, y_fold_train, size, args.random_state + fold
+                X_fold_train, y_fold_train, size, rf_config.random_state + fold
             )
 
             # Train fresh model
-            rf.train(
-                X_train, y_train, n_estimators=args.n_estimators, overwrite_model=True
-            )
+            rf.train(X_train, y_train, overwrite_model=True)
 
             # Calculate training metrics
             train_predictions = rf.predict(X_train)
-            train_metrics = calculate_metrics(y_train, train_predictions)
+            train_probs = rf.predict_proba(X_train)
+            train_metrics = calculate_metrics(y_train, train_predictions, train_probs)
 
             # Calculate validation metrics
             val_predictions = rf.predict(X_val)
-            val_metrics = calculate_metrics(y_val, val_predictions)
+            val_probs = rf.predict_proba(X_val)
+            val_metrics = calculate_metrics(y_val, val_predictions, val_probs)
 
             results.append(
                 {
@@ -176,7 +118,9 @@ def main():
                 }
             )
 
-            print(f"  Fold {fold}/{args.n_splits} completed ({len(X_train)} samples)")
+            print(
+                f"  Fold {fold}/{stratified_kfold_config.n_splits} completed ({len(X_train)} samples)"
+            )
 
     # Aggregate results
     results_df = pd.DataFrame(results)
@@ -187,7 +131,7 @@ def main():
             **{
                 f"{prefix}_{metric}": ["mean", "std"]
                 for prefix in ["train", "val"]
-                for metric in METRICS
+                for metric in METRIC_NAMES
             },
         }
     )
@@ -198,7 +142,7 @@ def main():
 
     x = summary["n_samples"]["mean"]
 
-    for ax, metric in zip(axes, METRICS):
+    for ax, metric in zip(axes, METRIC_NAMES):
         train_mean = summary[f"train_{metric}"]["mean"]
         train_std = summary[f"train_{metric}"]["std"].fillna(0)
 
@@ -224,7 +168,7 @@ def main():
 
     fig.tight_layout()
 
-    filename = f"{args.model_name}_learning_curve.png"
+    filename = f"{rf_config.model_name}_learning_curve.png"
     path = get_figure_path(filename)
     fig.savefig(path, dpi=300, bbox_inches="tight")
 
@@ -234,4 +178,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    CLI(generate_learning_curve)
