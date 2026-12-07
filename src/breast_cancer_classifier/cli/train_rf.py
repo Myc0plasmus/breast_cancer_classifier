@@ -3,14 +3,17 @@ from jsonargparse import CLI
 
 from breast_cancer_classifier.utils import DatasetLoader
 from breast_cancer_classifier.models import RandomForestWrapped
-from breast_cancer_classifier.schemas import RandomForestConfig, DatasetConfig
+from breast_cancer_classifier.schemas import (
+    TrainingConfig,
+    DatasetConfig,
+    RandomForestConfig,
+)
 
 
-def train_rf(
-    data_config: DatasetConfig,
-    rf_config: RandomForestConfig,
-    overwrite_model: bool = False,
-):
+def train_rf(training_config: TrainingConfig):
+    data_config: DatasetConfig = training_config.dataset_config
+    rf_config: RandomForestConfig = training_config.random_forest_config
+
     # Load training dataset
     loader = DatasetLoader(dataset_type=data_config.dataset_type)
     train_dataset = loader.load_train()
@@ -34,7 +37,7 @@ def train_rf(
     rf.train(
         X_train,
         y_train,
-        overwrite_model=overwrite_model,
+        overwrite_model=training_config.overwrite_model,
     )
 
     # Save model
